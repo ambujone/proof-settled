@@ -1,0 +1,31 @@
+# Rust / Anchor
+target/
+.anchor/
+**/*.rs.bk
+# NOTE: Cargo.lock is intentionally COMMITTED - it pins deps down to versions that
+# build with Solana platform-tools' Rust 1.84.1 (see DEPLOY.md "Build note").
+
+# Node
+node_modules/
+yarn.lock
+# NOTE: package-lock.json is intentionally COMMITTED - it pins the JS dep tree during
+# judging (the JS twin of the Cargo.lock policy above). Run `git add package-lock.json`.
+
+# Secrets & local state - NEVER commit these
+.txline-auth.json
+.test-usdc.json
+_keys/
+*.keypair.json
+wallets/
+.env
+
+# Fetched proofs are safe to keep as demo fixtures, but ignore by default.
+proofs/*.json
+!proofs/.gitkeep
+# ...EXCEPT the committed demo fixture every reproduce command needs. Without this
+# negation a fresh `git init && git add .` (the clean-public-repo path) silently drops
+# it, and a cold judge's `npm run e2e ... --proof proofs/17926686-884.json` ENOENTs.
+!proofs/17926686-884.json
+
+# OS
+.DS_Store
