@@ -7,6 +7,10 @@
 //     POST a `{ route, ... }` payload to it. The route travels in the body, so it works
 //     even behind a proxy that forwards only the function name + body (not sub-paths).
 
+import { type FixtureMeta, epochDayOf, fallbackMeta } from "./fixtures";
+
+export type { FixtureMeta } from "./fixtures";
+
 export type ScoreRecord = Record<string, any>;
 
 const FN_URL = import.meta.env.VITE_TXLINE_FN_URL as string | undefined;
@@ -58,6 +62,19 @@ export function getStatValidation(
       );
 }
 
+/**
+ * List fixtures (with real Competition + Participant names) for a competition on
+ * a given day. Maps to TxLINE `/api/fixtures/snapshot?competitionId=&startEpochDay=`.
+ */
+export function getFixtures(
+  competitionId: number,
+  startEpochDay: number
+): Promise<ScoreRecord[]> {
+  return FN_URL
+    ? viaFn({ route: "fixtures", competitionId, startEpochDay })
+    : viaProxy(`/fixtures?competitionId=${competitionId}&startEpochDay=${startEpochDay}`);
+}
+
 // --- helpers over the snapshot record array ---------------------------------
 
 function field(rec: ScoreRecord, ...names: string[]): any {
@@ -74,6 +91,10 @@ export type FixtureSummary = {
   clockSeconds: number | null;
   participant1Id: number | null;
   participant2Id: number | null;
+  /** Identity fields needed to look up the fixture's names via getFixtures. */
+  fixtureId: number | null;
+  competitionId: number | null;
+  startTime: number | null;
 };
 
 /** Reduce the raw record array to a display-friendly live/final summary. */
@@ -101,5 +122,62 @@ export function summarizeFixture(records: ScoreRecord[]): FixtureSummary {
     clockSeconds: latest ? field(latest, "Clock")?.Seconds ?? null : null,
     participant1Id: latest ? Number(field(latest, "Participant1Id") ?? 0) || null : null,
     participant2Id: latest ? Number(field(latest, "Participant2Id") ?? 0) || null : null,
+    fixtureId: latest ? Number(field(latest, "FixtureId") ?? 0) || null : null,
+    competitionId: latest ? Number(field(latest, "CompetitionId") ?? 0) || null : null,
+    startTime: latest ? Number(field(latest, "StartTime") ?? 0) || null : null,
   };
+}
+
+// --- fixture identity (competition + team names) ----------------------------
+
+// Dedupe concurrent/repeated lookups (many cards share one fixture id).
+const metaCache = new Map<string, Promise<FixtureMeta>>();
+
+/**
+ * Resolve a fixture's real-world identity — competition + team names + kickoff —
+ * from the live TxLINE feed. Strategy:
+ *   1. scores snapshot → competitionId + startTime (which fixtures list to pull)
+ *   2. fixtures snapshot → the entry whose FixtureId matches → real names
+ * Falls back to the verified seed in KNOWN_FIXTURES (or id-only) if the live
+ * lookup fails, so the UI degrades to cached-real / honest rather than fake.
+ */
+export function resolveFixtureMeta(fixtureId: string | number): Promise<FixtureMeta> {
+  const key = String(fixtureId);
+  const cached = metaCache.get(key);
+  if (cached) return cached;
+
+  const p = (async (): Promise<FixtureMeta> => {
+    try {
+      const sum = summarizeFixture(await getSnapshot(key));
+      const competitionId = sum.competitionId;
+      const startTime = sum.startTime;
+      if (!competitionId || !startTime) throw new Error("no competition/start in snapshot");
+
+      const fixtures = await getFixtures(competitionId, epochDayOf(startTime));
+      const f = (Array.isArray(fixtures) ? fixtures : []).find(
+        (x) => Number(x?.FixtureId) === Number(fixtureId)
+      );
+      if (!f) throw new Error(`fixture ${fixtureId} not in competition ${competitionId}`);
+
+      return {
+        fixtureId: key,
+        competition: f.Competition ?? undefined,
+        competitionId: Number(f.CompetitionId) || competitionId,
+        // Home = Participant1 (the side the score summary and "Home" outcome track).
+        home: f.Participant1 ?? undefined,
+        away: f.Participant2 ?? undefined,
+        startTime: Number(f.StartTime) || startTime,
+        live: true,
+      };
+    } catch {
+      // Reachable-but-failed: don't poison the cache with the fallback forever.
+      metaCache.delete(key);
+      return fallbackMeta(key);
+    }
+  })();
+
+  // Only cache a genuinely live result; seed KNOWN_FIXTURES is returned uncached
+  // (the delete above) so a later successful fetch can replace it.
+  metaCache.set(key, p);
+  return p;
 }

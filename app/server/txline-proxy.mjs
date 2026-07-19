@@ -20,6 +20,7 @@
 //   GET /api/txline/snapshot/:fixtureId
 //   GET /api/txline/historical/:fixtureId
 //   GET /api/txline/stat-validation?fixtureId=&seq=&statKeys=1,2
+//   GET /api/txline/fixtures?competitionId=&startEpochDay=   (competition + team names)
 //
 // Run standalone:   TXLINE_API_TOKEN=... node app/server/txline-proxy.mjs
 // Embed in a route: import { handleTxline } from "./server/txline-proxy.mjs"
@@ -56,6 +57,8 @@ function mapRoute(pathname, search) {
   if ((m = pathname.match(/\/snapshot\/([^/]+)\/?$/))) return `/scores/snapshot/${m[1]}`;
   if ((m = pathname.match(/\/historical\/([^/]+)\/?$/))) return `/scores/historical/${m[1]}`;
   if (pathname.endsWith("/stat-validation")) return `/scores/stat-validation${search || ""}`;
+  // Fixture identity (competition + team names): /fixtures?competitionId=&startEpochDay=
+  if (pathname.endsWith("/fixtures")) return `/fixtures/snapshot${search || ""}`;
   return null;
 }
 

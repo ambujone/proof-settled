@@ -15,6 +15,8 @@ import { StatusPill } from "../components/StatusPill";
 import { LiveScore } from "../components/LiveScore";
 import { CopyButton } from "../components/CopyButton";
 import { marketKind, fixtureContext, closeInfo, closeTimeLabel } from "../lib/marketDisplay";
+import { matchupLabel, kickoffLabel } from "../lib/fixtures";
+import { useFixtureMeta } from "../hooks/useFixtureMeta";
 import {
   fmtAmount,
   toUi,
@@ -54,6 +56,7 @@ export function MarketDetail() {
   const [confirmed, setConfirmed] = useState<{ label: string; amount: number } | null>(null);
   const [betErr, setBetErr] = useState<string | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
+  const meta = useFixtureMeta(market?.fixtureId);
 
   useEffect(() => {
     let alive = true;
@@ -142,10 +145,16 @@ export function MarketDetail() {
             {sample && <span className="pill pill-sample">demo</span>}
           </div>
           <h1>{kind.name}</h1>
+          {matchupLabel(meta) && (
+            <div className="detail-matchup">
+              {matchupLabel(meta)}
+              {kickoffLabel(meta) && <span className="detail-kickoff"> · {kickoffLabel(meta)}</span>}
+            </div>
+          )}
           <div className="detail-context">
             <span>{kind.tagline}</span>
             <span className="dot" />
-            <span>{fixtureContext(market)}</span>
+            <span>{fixtureContext(market, meta)}</span>
             {market.status === 0 && Number(market.bettingCloseTs) > 0 && (
               <>
                 <span className="dot" />
@@ -154,7 +163,7 @@ export function MarketDetail() {
             )}
           </div>
         </div>
-        <LiveScore fixtureId={market.fixtureId} />
+        <LiveScore fixtureId={market.fixtureId} kickoffMs={meta?.startTime ?? undefined} />
       </div>
 
       {market.status === 1 && (

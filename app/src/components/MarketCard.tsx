@@ -3,12 +3,16 @@ import { impliedProbabilities, type MarketView } from "../solana/proofbook-clien
 import { StatusPill } from "./StatusPill";
 import { fmtAmount, pct } from "../lib/format";
 import { marketKind, fixtureContext, closeInfo } from "../lib/marketDisplay";
+import { matchupLabel } from "../lib/fixtures";
+import { useFixtureMeta } from "../hooks/useFixtureMeta";
 
 export function MarketCard({ market, sample }: { market: MarketView; sample?: boolean }) {
   const probs = impliedProbabilities(market);
   const kind = marketKind(market);
   const close = closeInfo(market);
   const winner = market.winningOutcome;
+  const meta = useFixtureMeta(market.fixtureId);
+  const matchup = matchupLabel(meta);
 
   return (
     <Link to={`/market/${market.address}`} className="card">
@@ -23,10 +27,11 @@ export function MarketCard({ market, sample }: { market: MarketView; sample?: bo
       </div>
 
       <h3 className="card-title">{kind.name}</h3>
+      {matchup && <div className="card-matchup">{matchup}</div>}
       <div className="card-context">
         <span>{kind.tagline}</span>
         <span className="dot" />
-        <span>{fixtureContext(market)}</span>
+        <span>{fixtureContext(market, meta)}</span>
       </div>
 
       <div className="card-outcomes">

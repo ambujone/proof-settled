@@ -5,6 +5,14 @@
 //   ANCHOR_PROVIDER_URL=https://api.devnet.solana.com ANCHOR_WALLET=~/.config/solana/id.json \
 //   npm run seed:demo -- [--mint <USDC_MINT>] [--close-days 12] [--settle-days 13]
 //
+// For a real match, betting should close at KICKOFF, not N days out — pass the
+// exact kickoff (unix seconds) as an absolute override so the card reads an
+// honest "Closes tomorrow" instead of a days-away window:
+//   npm run seed:demo -- --fixture 18257739 --close-ts 1784487600 --settle-ts 1784498400
+//
+// On the public devnet RPC (429-throttled) add PACE_MS to space the txs:
+//   PACE_MS=2000 npm run seed:demo -- ...
+//
 // Prints the two new market addresses to paste into README.md.
 
 import * as anchor from "@coral-xyz/anchor";
@@ -25,6 +33,11 @@ const DEC = 6;
 const usdc = (n: number) => new BN(n).mul(new BN(10 ** DEC));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const epochNow = () => Math.floor(Date.now() / 1000);
+
+// Space consecutive txs so the public devnet RPC (429-throttled) doesn't drop
+// the second/third send. Set PACE_MS (or --pace) to ~2000 on public devnet.
+const PACE_MS = Number(process.env.PACE_MS || 0);
+const pace = () => (PACE_MS > 0 ? sleep(PACE_MS) : Promise.resolve());
 
 async function withRetry<T>(fn: () => Promise<T>, label: string, tries = 12, delayMs = 1500): Promise<T> {
   let lastErr: any;
@@ -62,19 +75,24 @@ async function getOrCreateAta(connection: Connection, payer: Keypair, mint: Publ
 async function placeBet(connection: Connection, mint: PublicKey, market: PublicKey, vault: PublicKey, better: Keypair, outcomeIndex: number, amount: BN) {
   const prog = programAs(connection, better);
   const ata = await getOrCreateAta(connection, better, mint, better.publicKey);
-  await prog.methods
-    .placeBet(outcomeIndex, amount)
-    .accounts({
-      better: better.publicKey,
-      market,
-      vault,
-      betterTokenAccount: ata,
-      tokenMint: mint,
-      position: betPda(market, better.publicKey, outcomeIndex)[0],
-      tokenProgram: TOKEN_PROGRAM_ID,
-      systemProgram: SystemProgram.programId,
-    })
-    .rpc({ skipPreflight: true, commitment: "confirmed" });
+  await withRetry(
+    () =>
+      prog.methods
+        .placeBet(outcomeIndex, amount)
+        .accounts({
+          better: better.publicKey,
+          market,
+          vault,
+          betterTokenAccount: ata,
+          tokenMint: mint,
+          position: betPda(market, better.publicKey, outcomeIndex)[0],
+          tokenProgram: TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc({ skipPreflight: true, commitment: "confirmed" }),
+    "placeBet:" + outcomeIndex
+  );
+  await pace();
 }
 
 async function main() {
@@ -94,8 +112,12 @@ async function main() {
   console.log(`Using mint ${mint.toBase58()} (authority = ${authority.publicKey.toBase58()})`);
 
   const now = epochNow();
-  const closeTs = now + closeDays * 86_400;
-  const settleTs = now + settleDays * 86_400;
+  // Absolute --close-ts/--settle-ts (unix seconds) win over the relative
+  // --close-days/--settle-days so a real market can close at its exact kickoff.
+  const closeTsArg = arg("close-ts");
+  const settleTsArg = arg("settle-ts");
+  const closeTs = closeTsArg ? Number(closeTsArg) : now + closeDays * 86_400;
+  const settleTs = settleTsArg ? Number(settleTsArg) : now + settleDays * 86_400;
   console.log(`Betting open until ${new Date(closeTs * 1000).toISOString()}; settleable after ${new Date(settleTs * 1000).toISOString()}`);
 
   // --- two betters, funded with SOL + freshly-minted test-USDC ---
@@ -105,9 +127,14 @@ async function main() {
     const tx = new anchor.web3.Transaction().add(
       SystemProgram.transfer({ fromPubkey: authority.publicKey, toPubkey: kp.publicKey, lamports: 0.05 * LAMPORTS_PER_SOL })
     );
-    await anchor.web3.sendAndConfirmTransaction(connection, tx, [authority], { commitment: "confirmed" });
+    await withRetry(
+      () => anchor.web3.sendAndConfirmTransaction(connection, tx, [authority], { commitment: "confirmed" }),
+      "fund:" + kp.publicKey.toBase58()
+    );
+    await pace();
     const ata = await getOrCreateAta(connection, authority, mint, kp.publicKey);
     await withRetry(() => mintTo(connection, authority, mint, ata, authority, BigInt(usdc(2000).toString())), "mintTo:" + kp.publicKey.toBase58());
+    await pace();
   }
   console.log("Betters funded (0.05 SOL + 2000 USDC each).");
 
@@ -115,27 +142,32 @@ async function main() {
     const recipe = RECIPES[recipeName]();
     const [market] = marketPda(authority.publicKey, fixtureId, nonce);
     const vault = vaultAta(mint, market, TOKEN_PROGRAM_ID);
-    await program.methods
-      .initializeMarket({
-        fixtureId: new BN(fixtureId),
-        nonce: new BN(nonce),
-        title,
-        bettingCloseTs: new BN(closeTs),
-        settleAfterTs: new BN(settleTs),
-        minFinalTs: new BN(0),
-        statKeys: recipe.statKeys,
-        outcomes: recipe.outcomes.map((o) => ({ label: o.label, predicates: o.predicates })),
-      })
-      .accounts({
-        authority: authority.publicKey,
-        market,
-        tokenMint: mint,
-        vault,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
-      .rpc({ skipPreflight: true, commitment: "confirmed" });
+    await withRetry(
+      () =>
+        program.methods
+          .initializeMarket({
+            fixtureId: new BN(fixtureId),
+            nonce: new BN(nonce),
+            title,
+            bettingCloseTs: new BN(closeTs),
+            settleAfterTs: new BN(settleTs),
+            minFinalTs: new BN(0),
+            statKeys: recipe.statKeys,
+            outcomes: recipe.outcomes.map((o) => ({ label: o.label, predicates: o.predicates })),
+          })
+          .accounts({
+            authority: authority.publicKey,
+            market,
+            tokenMint: mint,
+            vault,
+            tokenProgram: TOKEN_PROGRAM_ID,
+            associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+            systemProgram: SystemProgram.programId,
+          })
+          .rpc({ skipPreflight: true, commitment: "confirmed" }),
+      "initMarket:" + title
+    );
+    await pace();
     await withRetry(() => (program.account as any).market.fetch(market), "market-visible:" + title);
     return { market, vault, recipe };
   };

@@ -451,6 +451,12 @@ h1 {
   font-weight: 800;
   letter-spacing: -0.01em;
 }
+.card-matchup {
+  margin-top: 3px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--text);
+}
 .card-context {
   color: var(--muted);
   font-size: 0.84rem;
@@ -675,6 +681,16 @@ h1 {
 }
 .detail-head h1 {
   font-size: 1.7rem;
+}
+.detail-matchup {
+  margin-top: 6px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.detail-kickoff {
+  font-weight: 500;
+  color: var(--muted);
 }
 .detail-context {
   color: var(--muted);

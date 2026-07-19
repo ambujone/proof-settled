@@ -1,9 +1,10 @@
 import type { MarketView } from "../solana/proofbook-client";
+import type { FixtureMeta } from "./fixtures";
 
-// Human-friendly presentation derived from a MarketView. We deliberately do NOT
-// invent real team names for a fixture — the on-chain account only carries the
-// market recipe (outcome labels + TxLINE stat keys) and a fixture id, so we
-// present the market TYPE clearly and keep the fixture id as honest context.
+// Human-friendly presentation derived from a MarketView. The on-chain account
+// only carries the market recipe (outcome labels + TxLINE stat keys) and a
+// fixture id — the real-world identity (competition + team names) is fetched
+// from TxLINE's /fixtures feed and passed in as `meta` where available.
 
 /** A clean display name + one-line tagline for a market, from its outcomes. */
 export function marketKind(m: MarketView): { name: string; tagline: string } {
@@ -26,9 +27,16 @@ export function marketKind(m: MarketView): { name: string; tagline: string } {
   return { name: base, tagline: `${m.outcomes.length} outcomes` };
 }
 
-/** Short "World Cup · TxLINE fixture NNN" context line. */
-export function fixtureContext(m: MarketView): string {
-  return `World Cup · TxLINE fixture ${m.fixtureId}`;
+/**
+ * Short context line, e.g. "World Cup · TxLINE fixture NNN". The competition
+ * name comes from the resolved TxLINE fixture metadata — not a hardcoded
+ * literal — so it is correct per fixture (and omitted when unknown).
+ */
+export function fixtureContext(m: MarketView, meta?: FixtureMeta | null): string {
+  const comp = meta?.competition?.trim();
+  return comp
+    ? `${comp} · TxLINE fixture ${m.fixtureId}`
+    : `TxLINE fixture ${m.fixtureId}`;
 }
 
 export type CloseInfo = {

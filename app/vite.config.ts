@@ -74,6 +74,9 @@ function txlineProxy() {
             } else if (rel.startsWith("/stat-validation")) {
               const q = rel.includes("?") ? rel.slice(rel.indexOf("?")) : "";
               upstream = `/scores/stat-validation${q}`;
+            } else if (rel.startsWith("/fixtures")) {
+              const q = rel.includes("?") ? rel.slice(rel.indexOf("?")) : "";
+              upstream = `/fixtures/snapshot${q}`;
             }
             if (!upstream) return send(404, { error: `Unknown TxLINE route: ${rel}` });
             const r = await txlineGet(upstream);

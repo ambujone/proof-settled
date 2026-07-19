@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import { PublicKey } from "@solana/web3.js";
 import { useAllMarkets } from "../lib/useMarketData";
 import { useReadProgram, useWriteProgram } from "../solana/useProgram";
-import { claim, fetchPosition, type MarketView } from "../solana/proofbook-client";
+import { claim, type MarketView } from "../solana/proofbook-client";
 import { StatusPill } from "../components/StatusPill";
 import { marketKind } from "../lib/marketDisplay";
 import { fmtAmount, explorerTx } from "../lib/format";
@@ -34,23 +33,31 @@ export function Positions() {
       setRows(null);
       return;
     }
-    const real = markets.filter((m) => !sample);
-    const found: Row[] = [];
-    for (const m of real) {
-      let marketKey: PublicKey;
-      try {
-        marketKey = new PublicKey(m.address);
-      } catch {
-        continue;
-      }
-      for (let i = 0; i < m.outcomes.length; i++) {
-        const p = await fetchPosition(readProgram, marketKey, publicKey, i);
-        if (p && Number(p.amount) > 0) {
-          found.push({ market: m, outcomeIndex: i, amount: p.amount, claimed: p.claimed });
+    try {
+      // One getProgramAccounts call for THIS wallet's positions — `better` sits at
+      // offset 8 (discriminator) + 32 (market) = 40. This replaces a per-market ×
+      // per-outcome scan that hammered the public devnet RPC and could 429 the
+      // real position to null (hanging on "Loading" or dropping the winning row).
+      const positions = await (readProgram.account as any).betPosition.all([
+        { memcmp: { offset: 40, bytes: publicKey.toBase58() } },
+      ]);
+      const byAddr = new Map(markets.filter((m) => !sample).map((m) => [m.address, m]));
+      const found: Row[] = [];
+      for (const p of positions) {
+        const m = byAddr.get(p.account.market.toBase58());
+        if (m && Number(p.account.amount) > 0) {
+          found.push({
+            market: m,
+            outcomeIndex: p.account.outcomeIndex,
+            amount: p.account.amount.toString(),
+            claimed: p.account.claimed,
+          });
         }
       }
+      setRows(found);
+    } catch {
+      setRows([]);
     }
-    setRows(found);
   }, [publicKey, markets, sample, readProgram]);
 
   useEffect(() => {
